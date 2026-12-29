@@ -1101,10 +1101,11 @@ class ManufactureStockEntry(BaseManufactureStockEntry):
 		self.doc.append("items", item_args)
 
 	def split_items_based_on_batches(self, qty, item_args, row):
+		precision = frappe.get_precision("Stock Entry Detail", "qty")
 		for batch_no, batch_qty in row.batches.items():
-			if qty <= 0:
+			if flt(qty, precision) <= 0:
 				return
-			if batch_qty > 0:
+			if flt(batch_qty, precision) > 0:
 				qty = self._append_batch_split_item(item_args, row, batch_no, batch_qty, qty)
 
 	def _append_batch_split_item(self, item_args, row, batch_no, batch_qty, qty):
@@ -1113,7 +1114,7 @@ class ManufactureStockEntry(BaseManufactureStockEntry):
 		else:
 			item_args["qty"] = batch_qty
 			qty -= batch_qty
-		row.batches[batch_no] -= batch_qty
+		row.batches[batch_no] -= item_args["qty"]
 		if not item_args.get("uom"):
 			item_args["uom"] = row.stock_uom
 		item_args["batch_no"] = batch_no
@@ -1259,6 +1260,10 @@ class ManufactureStockEntry(BaseManufactureStockEntry):
 			deducted = min(max(flt(bucket.qty), 0.0), consumed_qty)
 			bucket.qty -= deducted
 			consumed_qty -= deducted
+			if not consumed_qty or not flt(
+				consumed_qty, frappe.get_precision("Stock Entry Detail", "transfer_qty")
+			):
+				return
 		buckets[-1].qty -= consumed_qty
 
 	def _deduct_consumed_serial_batch(self, buckets, details):
@@ -1286,6 +1291,10 @@ class ManufactureStockEntry(BaseManufactureStockEntry):
 			bucket.batches[batch_no] -= deducted
 			bucket.qty -= deducted
 			consumed_qty -= deducted
+			if not consumed_qty or not flt(
+				consumed_qty, frappe.get_precision("Stock Entry Detail", "transfer_qty")
+			):
+				return
 		holders[-1].batches[batch_no] -= consumed_qty
 		holders[-1].qty -= consumed_qty
 
