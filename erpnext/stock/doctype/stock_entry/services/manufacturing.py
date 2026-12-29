@@ -1974,13 +1974,14 @@ def _cap_pool_to_qty(pool, qty):
 	if pool.serial_nos:
 		serial_nos = pool.serial_nos[: cint(qty)]
 	elif pool.batches:
-		remaining = flt(qty)
+		precision = frappe.get_precision("Serial and Batch Entry", "qty")
+		remaining = flt(qty, precision)
 		for batch_no, batch_qty in pool.batches.items():
 			if remaining <= 0:
 				break
 			use = min(flt(batch_qty), remaining)
 			batches[batch_no] = use
-			remaining -= use
+			remaining = flt(remaining - use, precision)
 	return serial_nos, batches
 
 
@@ -1998,6 +1999,11 @@ def set_previous_operation_serial_batch(parent_doc, row):
 		return
 
 	pool = get_previous_operation_output_sn_batch(parent_doc.work_order, row.item_code, warehouse)
+	if not pool.serial_nos and not pool.batches:
+		return
+	qty = flt(qty, frappe.get_precision("Serial and Batch Entry", "qty"))
+	if qty <= 0:
+		return
 	serial_nos, batches = _cap_pool_to_qty(pool, qty)
 	if not serial_nos and not batches:
 		return
