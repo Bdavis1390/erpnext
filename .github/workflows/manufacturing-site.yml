@@ -1,0 +1,57 @@
+name: Manufacturing site tests
+on:
+  pull_request:
+    paths:
+      - 'erpnext/stock/doctype/stock_entry/services/**'
+      - '.github/workflows/manufacturing-site.yml'
+permissions:
+  contents: read
+jobs:
+  manufacturing:
+    if: github.repository == 'Bdavis1390/erpnext'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    container:
+      image: ghcr.io/frappe/erpnext-ci-mariadb:py3.14-node24-mariadb11.8
+    defaults:
+      run:
+        shell: bash
+    env:
+      ERPNEXT_CI_USER: ci
+      BENCH_PATH: /home/ci/pilot/benches/frappe-bench
+      CI_DB_DATADIR: /home/ci/db-ram/data
+      DB: mariadb
+      TYPE: server
+      TZ: Asia/Kolkata
+      UV_LINK_MODE: copy
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Start disposable MariaDB and install ERPNext
+        env:
+          SKIP_SYSTEM_SETUP: '1'
+        run: |
+          echo '127.0.0.1 test_site' >> /etc/hosts
+          bash .github/helper/start-db.sh
+          chown ci:ci "$HOME" "$GITHUB_WORKSPACE"
+          su -m ci -s /bin/bash -c 'bash "$GITHUB_WORKSPACE/.github/helper/setup-pilot.sh"'
+      - name: Run native allocation and batch tests present in this checkout
+        run: |
+          su -m ci -s /bin/bash <<'EOF'
+          set -e
+          cd "$BENCH_PATH"
+          run_module() {
+            "$HOME/pilot/bin/pilot" -b frappe-bench frappe --site test_site run-tests --lightmode --module "$1"
+          }
+          run_module erpnext.tests.bootstrap_test_data
+          count=0
+          for name in test_previous_operation_allocation test_material_batch_split; do
+            if test -f "apps/erpnext/erpnext/stock/doctype/stock_entry/services/$name.py"; then
+              run_module "erpnext.stock.doctype.stock_entry.services.$name"
+              count=$((count+1))
+            fi
+          done
+          test "$count" -gt 0
+          EOF
